@@ -1,0 +1,79 @@
+#!/bin/bash
+# The plugin's helper. Everything that touches the network or the disk is here.
+#   gallery list                     name, repository, slug and commit of every theme
+#   gallery preview <slug> <commit>  download a screenshot once, print its path
+#   gallery install <slug>           install the theme and switch to it
+set -uo pipefail
+export LC_ALL=C.UTF-8 GIT_TERMINAL_PROMPT=0
+
+site=${THEME_GALLERY_URL:-https://cdn.themes.omarchy.org/v1}
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-simple-theme-gallery-selector
+list=$cache/themes.tsv
+themes=$HOME/.config/omarchy/themes
+
+fail() { echo "$*" >&2; exit 1; }
+fetch() { curl -sfL --max-time "$1" --max-filesize "$2" -o "$4" -- "$3"; }
+
+refresh() {
+  [[ ! -s $list || -n $(find "$list" -mmin +1440) ]] || return 0
+  mkdir -p "$cache/previews"
+  local tmp; tmp=$(mktemp -d "$cache/.new.XXXXXX") || return 0
+  if fetch 20 20000000 "$site/catalog.min.json" "$tmp/json" && jq -r '
+      def ok(re): type == "string" and test("\\A(?:" + re + ")\\z");
+      .themes[] | select((.repo | ok("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))
+        and (.slug | ok("[a-z0-9_][a-z0-9._+-]*")) and (.commit | ok("[0-9a-f]{40,64}")))
+      | [((.name // .slug) | tostring | gsub("[\\p{C}\\s]+"; " ") | ltrimstr(" ") | rtrimstr(" ")), .repo, .slug, .commit]
+      | join("\t")' "$tmp/json" 2>/dev/null | sort -fu >"$tmp/tsv" && [[ -s $tmp/tsv ]]; then
+    mv -f "$tmp/tsv" "$list"
+    find "$cache/previews" -name '*.webp' -mtime +60 -delete
+  fi
+  rm -rf "$tmp"
+}
+
+preview() {
+  [[ $1 =~ ^[a-z0-9_][a-z0-9._+-]*$ && $2 =~ ^[0-9a-f]{40,64}$ ]] || fail "Not a theme."
+  local img=$cache/previews/$1-$2.webp tmp
+  if [[ ! -s $img ]]; then
+    mkdir -p "$cache/previews"
+    tmp=$(mktemp "$cache/.img.XXXXXX") || exit 1
+    fetch 15 10000000 "$site/previews/$1/$2/1200.webp" "$tmp" && [[ -s $tmp ]] || { rm -f "$tmp"; fail "No preview."; }
+    mv -f "$tmp" "$img"
+  fi
+  echo "$img"
+}
+
+same_repo() {
+  local a=${1%/} b=${2%/}; a=${a%.git} b=${b%.git}
+  [[ -n $a && ${a,,} == "${b,,}" ]]
+}
+
+install_theme() {
+  local url name dest out
+  url=$(awk -F'\t' -v s="$1" '$3 == s { print $2; exit }' "$list" 2>/dev/null)
+  [[ -n $url ]] || fail "That theme is not in the list."
+  omarchy-git-url-check "$url" || exit 1
+  # Same folder name Omarchy gives it, so its own update and remove commands work
+  name=$(basename -- "$url" .git | sed -E 's/^omarchy-//; s/-theme$//' | tr '[:upper:]' '[:lower:]')
+  [[ $name =~ ^[a-z0-9_][a-z0-9._+-]*$ ]] || fail "That link doesn't give a usable theme name."
+  dest=$themes/$name
+  if [[ -e $dest || -L $dest ]]; then
+    # "omarchy theme install" would delete this folder. Never do that.
+    [[ -e $dest/.git ]] && same_repo "$(git -C "$dest" config --get remote.origin.url 2>/dev/null)" "$url" ||
+      fail "You already have a different theme called '$name'. Remove it first."
+  else
+    mkdir -p "$themes"
+    stage=$(mktemp -d "$themes/.new.XXXXXX") || exit 1
+    trap 'rm -rf "$stage"' EXIT
+    timeout 600 git clone -q --depth 1 -- "$url" "$stage/t" >/dev/null 2>&1 || fail "Download failed."
+    [[ -f $stage/t/colors.toml || -f $stage/t/alacritty.toml ]] || fail "No theme colours found in that repository."
+    mv -T "$stage/t" "$dest" || fail "Couldn't save the theme."
+  fi
+  out=$(omarchy-theme-set "$name" 2>&1 </dev/null) || { echo "$out" >&2; fail "Omarchy couldn't apply '$name'."; }
+}
+
+case ${1:-} in
+  list) refresh; [[ -s $list ]] && cat "$list" ;;
+  preview) preview "${2:-}" "${3:-}" ;;
+  install) install_theme "${2:-}" ;;
+  *) fail "Usage: gallery list | preview <slug> <commit> | install <slug>" ;;
+esac

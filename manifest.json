@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "guerremdq.simple-theme-gallery-selector",
+  "name": "Simple Theme Gallery Selector",
+  "version": "1.0.0",
+  "author": "guerremdq",
+  "license": "MIT",
+  "description": "A simple list of the community themes on themes.omarchy.org, with screenshots. Enter installs and applies.",
+  "kinds": ["overlay", "bar-widget"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "overlay": "Gallery.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Simple Theme Gallery Selector",
+    "description": "Opens the theme gallery selector",
+    "category": "Desktop",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

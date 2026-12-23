@@ -1,0 +1,13 @@
+{
+  "title": "Simple Theme Gallery Selector",
+  "search": "Search themes",
+  "count": { "one": "%1 theme", "other": "%1 themes" },
+  "hint": "Enter: install and apply   Esc: close",
+  "loading": "Loading themes...",
+  "loadFailed": "Couldn't load the theme list. Check your connection.",
+  "noMatches": "No themes match \"%1\"",
+  "noPreview": "No preview available.",
+  "installing": "Installing %1...",
+  "installed": "Now using %1.   Enter: try another   Esc: close",
+  "installFailed": "%1 was not applied."
+}
