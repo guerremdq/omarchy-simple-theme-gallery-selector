@@ -33,16 +33,18 @@ omarchy-shell shell toggle guerremdq.simple-theme-gallery-selector '{}'
 
 ## Dependencies
 
-Nothing extra to install. It uses `bash`, `curl`, `git` and `jq`, and Omarchy's own `omarchy-theme-set` and `omarchy-git-url-check`.
+Nothing extra to install. It uses `bash`, `curl`, `git`, `jq` and ImageMagick (`magick`), and Omarchy's own `omarchy-theme-set` and `omarchy-git-url-check`.
 No sudo is required.
 
 ## Good to know
 
 - **It never overwrites a theme you have.** If you already have a different theme with the same folder name, it stops and says so.
   A theme you installed earlier is only switched to, not downloaded again.
-- Themes are cloned from their GitHub repositories at their latest version. They are made by many people, and nobody reviews every change.
+- **You get the revision you saw.** A theme is downloaded from the repository and commit shown in the gallery, and both are checked before it is applied.
+  Themes are made by many people, and `omarchy theme update` later moves them to their latest version, which nobody reviews.
   Omarchy itself skips the files in an installed theme that could run code.
 - Themes are ordinary Omarchy themes: `omarchy theme update` and `omarchy theme remove` work on them.
+- Screenshots are checked before the shell opens them: one still WebP image, at most 4 megapixels.
 - The list and screenshots come from `cdn.themes.omarchy.org`. They are fetched only while the gallery is open, the list at most once a day,
   and kept in `~/.cache/omarchy-simple-theme-gallery-selector`.
 
@@ -56,7 +58,7 @@ The themes you installed stay.
 
 ## Development
 
-`tests/test.sh` runs the helper against a made-up catalog in a temporary home. It needs `git` and `jq`, and `node` for the search test.
+`tests/test.sh` runs the helper against a made-up catalog in a temporary home. It needs `git`, `jq` and `magick`, and `node` for the search test.
 
 MIT licensed. Not affiliated with Omarchy.
 

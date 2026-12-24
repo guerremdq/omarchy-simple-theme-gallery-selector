@@ -79,7 +79,7 @@ Item {
     if (!selected || installProcess.running) return
     installingName = selected.name
     status = ""
-    installProcess.command = [helper, "install", selected.slug]
+    installProcess.command = [helper, "install", selected.slug, selected.url, selected.commit]
     installProcess.running = true
   }
 

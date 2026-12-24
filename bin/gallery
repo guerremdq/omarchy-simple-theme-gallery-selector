@@ -1,8 +1,9 @@
 #!/bin/bash
 # The plugin's helper. Everything that touches the network or the disk is here.
 #   gallery list                     name, repository, slug and commit of every theme
-#   gallery preview <slug> <commit>  download a screenshot once, print its path
-#   gallery install <slug>           install the theme and switch to it
+#   gallery preview <slug> <commit>  download a screenshot once, check it, print its path
+#   gallery install <slug> <repository> <commit>
+#                                    install exactly that revision and switch to it
 set -uo pipefail
 export LC_ALL=C.UTF-8 GIT_TERMINAL_PROMPT=0
 
@@ -30,6 +31,22 @@ refresh() {
   rm -rf "$tmp"
 }
 
+# ImageMagick with hard limits on size, memory and time, reading only WebP from stdin.
+webp() {
+  (ulimit -v 1048576; MAGICK_THREAD_LIMIT=1 timeout 10 magick -limit width 4096 -limit height 4096 \
+    -limit memory 128MiB -limit map 128MiB -limit disk 0 "$@" webp:- -format '%m %w %h\n' info:-) 2>/dev/null
+}
+
+# The shell only gets to see one still WebP of at most 4 megapixels (16 MB decoded) that decodes cleanly.
+safe_image() {
+  local info kind w h
+  info=$(webp -ping <"$1") || return 1   # reads the header only
+  [[ $info =~ ^WEBP\ [0-9]{1,4}\ [0-9]{1,4}$ ]] || return 1   # one line: one frame
+  read -r kind w h <<<"$info"
+  ((w > 0 && h > 0 && w <= 4096 && h <= 4096 && w * h <= 4000000)) || return 1
+  [[ $(webp <"$1") == "$info" ]]         # decodes every pixel
+}
+
 preview() {
   [[ $1 =~ ^[a-z0-9_][a-z0-9._+-]*$ && $2 =~ ^[0-9a-f]{40,64}$ ]] || fail "Not a theme."
   local img=$cache/previews/$1-$2.webp tmp
@@ -39,6 +56,7 @@ preview() {
     fetch 15 10000000 "$site/previews/$1/$2/1200.webp" "$tmp" && [[ -s $tmp ]] || { rm -f "$tmp"; fail "No preview."; }
     mv -f "$tmp" "$img"
   fi
+  safe_image "$img" || { rm -f "$img"; fail "The preview is not a safe image."; }
   echo "$img"
 }
 
@@ -47,10 +65,26 @@ same_repo() {
   [[ -n $a && ${a,,} == "${b,,}" ]]
 }
 
+# Exactly this repository at exactly this commit, on a branch that "omarchy theme update" can pull.
+download() {
+  local url=$1 commit=$2 dir=$3 branch
+  branch=$(timeout 60 git ls-remote --symref -- "$url" HEAD | sed -nE 's|^ref: refs/heads/(.+)\tHEAD$|\1|p') &&
+    git check-ref-format --branch "$branch" &&
+    git init -q -b "$branch" "$dir" &&
+    git -C "$dir" remote add origin "$url" &&
+    git -C "$dir" config "branch.$branch.remote" origin &&
+    git -C "$dir" config "branch.$branch.merge" "refs/heads/$branch" &&
+    timeout 600 git -C "$dir" fetch -q --depth 1 origin "$commit" &&
+    git -C "$dir" checkout -q -B "$branch" "$commit"
+}
+
 install_theme() {
-  local url name dest out
-  url=$(awk -F'\t' -v s="$1" '$3 == s { print $2; exit }' "$list" 2>/dev/null)
-  [[ -n $url ]] || fail "That theme is not in the list."
+  local url=$2 commit=$3 name dest out
+  [[ $1 =~ ^[a-z0-9_][a-z0-9._+-]*$ && $commit =~ ^[0-9a-f]{40,64}$ &&
+    $url =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "Not a theme."
+  # What was on screen has to be the one and only entry with this slug
+  [[ $(awk -F'\t' -v s="$1" '$3 "" == s "" { print $2 "\t" $4 }' "$list" 2>/dev/null) == "$url"$'\t'"$commit" ]] ||
+    fail "The theme list has changed. Close the gallery and open it again."
   omarchy-git-url-check "$url" || exit 1
   # Same folder name Omarchy gives it, so its own update and remove commands work
   name=$(basename -- "$url" .git | sed -E 's/^omarchy-//; s/-theme$//' | tr '[:upper:]' '[:lower:]')
@@ -64,7 +98,9 @@ install_theme() {
     mkdir -p "$themes"
     stage=$(mktemp -d "$themes/.new.XXXXXX") || exit 1
     trap 'rm -rf "$stage"' EXIT
-    timeout 600 git clone -q --depth 1 -- "$url" "$stage/t" >/dev/null 2>&1 || fail "Download failed."
+    download "$url" "$commit" "$stage/t" >/dev/null 2>&1 || fail "Download failed."
+    [[ $(git -C "$stage/t" rev-parse HEAD) == "$commit" &&
+      $(git -C "$stage/t" config --get remote.origin.url) == "$url" ]] || fail "The download is not the theme you picked."
     [[ -f $stage/t/colors.toml || -f $stage/t/alacritty.toml ]] || fail "No theme colours found in that repository."
     mv -T "$stage/t" "$dest" || fail "Couldn't save the theme."
   fi
@@ -74,6 +110,6 @@ install_theme() {
 case ${1:-} in
   list) refresh; [[ -s $list ]] && cat "$list" ;;
   preview) preview "${2:-}" "${3:-}" ;;
-  install) install_theme "${2:-}" ;;
-  *) fail "Usage: gallery list | preview <slug> <commit> | install <slug>" ;;
+  install) install_theme "${2:-}" "${3:-}" "${4:-}" ;;
+  *) fail "Usage: gallery list | preview <slug> <commit> | install <slug> <repository> <commit>" ;;
 esac
